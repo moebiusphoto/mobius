@@ -242,7 +242,11 @@ const dshow=d=>d.replace(/-/g,'/'),ended=s=>!!s.open_to&&s.open_to<day(0),openOn
 const span=s=>s.open_from&&s.open_to?dshow(s.open_from)+'–'+dshow(s.open_to):s.open_from?dshow(s.open_from)+' 起':s.open_to?'到 '+dshow(s.open_to):'';
 const period=s=>span(s)?'期間限定　'+span(s):'常駐棚景';
 const pastCard=c=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3>${c.role?`<p class="m">${esc(c.role)}</p>`:''}${c.description?`<p>${esc(c.description)}</p>`:''}</div></article>`;
-const setCard=(c,btn='')=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3><span class="mk ${span(c)?'lim':''}">${period(c)}</span><p class="m">棚內大小${esc(c.size_text)}</p><dl><dt>平日</dt><dd>${money(c.weekday_price)}／小時</dd><dt>假日</dt><dd>${money(c.holiday_price)}／小時</dd><dt>商業拍攝及動態拍攝</dt><dd>${money(c.commercial_price)}／小時</dd></dl><p>基本人數 ${c.base_people} 人${c.max_extra_people?`，每增加 1 人加收 ${money(c.extra_person_fee)}，最多增加 ${c.max_extra_people} 人`:''}<br>${esc(c.description)}</p>${btn}</div></article>`;
+/* 棚景專屬優惠：下單時自動計算 */
+let PROMOS=[];
+const hh=h=>String(h).padStart(2,'0')+':00';
+const promoOf=c=>PROMOS.filter(p=>p.set_id===c.id&&p.is_active).map(p=>`<p style="background:#faf5f5;border-left:4px solid #ac1f24;padding:8px 10px;margin:8px 0"><b class="g">${esc(p.name)}　${zhe(100-p.percent_off)} 折</b><br><span class="m">${hh(p.hour_from)}–${hh(p.hour_to)}${p.min_hours>1?`，租滿 ${p.min_hours} 小時`:''}${p.discounted_hours?`，前 ${p.discounted_hours} 小時打折`:''}</span></p>`).join('');
+const setCard=(c,btn='')=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3><span class="mk ${span(c)?'lim':''}">${period(c)}</span><p class="m">棚內大小${esc(c.size_text)}</p><dl><dt>平日</dt><dd>${money(c.weekday_price)}／小時</dd><dt>假日</dt><dd>${money(c.holiday_price)}／小時</dd><dt>商業拍攝及動態拍攝</dt><dd>${money(c.commercial_price)}／小時</dd></dl>${promoOf(c)&&promoOf(c)+'<p class="m">預約時自動折扣，擇一套用較優惠的方案，不含商業拍攝</p>'}<p>基本人數 ${c.base_people} 人${c.max_extra_people?`，每增加 1 人加收 ${money(c.extra_person_fee)}，最多增加 ${c.max_extra_people} 人`:''}<br>${esc(c.description)}</p>${btn}</div></article>`;
 function paint(){
   $('#setlist').innerHTML=ALLSETS.filter(s=>s.is_published&&!ended(s)).map(s=>setCard(s)).join('');
   const past=[...ALLSETS.filter(s=>s.is_published&&ended(s)).map(s=>({...s,role:span(s)})),...ITEMS.filter(i=>i.kind==='past')];$('#pasttab').hidden=!past.length;$('#l-past').innerHTML=past.map(pastCard).join('')||'<p class="m">目前沒有過去棚景</p>';
@@ -255,6 +259,7 @@ async function loadSite(){
   }catch(e){SETS=DEF_SETS.map(s=>({id:'',name:s.name}))}
   const keepSet=F.set_id.value;F.set_id.innerHTML=SETS.map(s=>`<option value="${s.id}">${esc(s.name)}${s.is_all?'（全部棚景，2 小時起）':span(s)?'（'+span(s)+'）':''}</option>`).join('');
   if(SETS.some(s=>s.id===keepSet))F.set_id.value=keepSet;
+  try{PROMOS=await api('/rest/v1/promotions?select=*&is_active=eq.true&order=hour_from')}catch(e){PROMOS=[]}
   try{PLANS=await api('/rest/v1/plans?select=*&order=created_at')}catch(e){PLANS=[]}
   F.plan_id.innerHTML=planOpts();$('#planbox').hidden=$('#pnote').hidden=!PLANS.some(p=>p.is_active);usePlan(F);
   const on=PLANS.filter(p=>p.is_active);
