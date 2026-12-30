@@ -457,10 +457,19 @@ function msgFor(b,code){
     ?`【MOEBIUS 莫比烏斯｜匯款確認通知】\n\n您好，已確認收到您的預約款項，匯款資訊核對無誤。\n\n${rows}\n付款狀態：已完成\n當日入場密碼：${code}\n地址：新北市中和區中正路797號 B1-1\n\n▍拍攝提醒\n1. 請依照預約時間準時進棚及離場，並事先詳閱進棚說明。\n2. 如有任何預約相關問題，請透過官方 LINE 與我們聯繫。`
     :`【MOEBIUS 莫比烏斯｜款項確認】\n\n您好，工作室核對款項時，發現您回報的匯款資料與入帳紀錄不符。\n\n${rows}\n回報末五碼：${b.last5||'未填'}\n\n麻煩您確認匯款金額與帳號末五碼，並回覆我們，謝謝您。`;
 }
+/* 寄信腳本是新版時自動寄出；還是舊版就打開信箱 App，內容先填好 */
+let AUTO=null;
+const mailApi=async o=>{try{return (await (await fetch(MAIL,{method:'POST',body:JSON.stringify(o)})).text()).trim()}catch(e){return ''}};
+const checkAuto=async()=>{if(AUTO===null&&!window.MOCK)AUTO=await mailApi({type:'confirm'})==='error'};
+async function replyMail(b,code){
+  if(b.pay_status==='paid'&&AUTO){const ok=await mailApi({type:'confirm',id:b.id,jwt:session.access_token,code})==='sent';if(ok)return alert('確認信已寄給 '+b.email);alert('沒有自動寄出，請改按「再寄一次確認信」');AUTO=false;return}
+  const [head,...body]=msgFor(b,code).split('\n');
+  location.href='mailto:'+encodeURIComponent(b.email).replace('%40','@')+'?subject='+encodeURIComponent(head+b.order_no)+'&body='+encodeURIComponent(body.join('\n').trim().replace(/\n/g,'\r\n'));
+}
 async function sendMsg(b,mail){
   let code='';if(b.pay_status==='paid'){code=(prompt('請輸入當日入場密碼（會寫在訊息裡）')||'').trim();if(!code)return}
   const t=msgFor(b,code);
-  if(mail){const [head,...body]=t.split('\n');location.href='mailto:'+encodeURIComponent(b.email).replace('%40','@')+'?subject='+encodeURIComponent(head+b.order_no)+'&body='+encodeURIComponent(body.join('\n').trim().replace(/\n/g,'\r\n'));return}
+  if(mail)return replyMail(b,code);
   try{await navigator.clipboard.writeText(t);alert('已複製，到 LINE 貼給客人就可以')}
   catch(e){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();alert(ok?'已複製，到 LINE 貼給客人就可以':'這個瀏覽器不能自動複製')}
 }
@@ -495,9 +504,9 @@ async function ordersAdmin(A,head){
   <label>客人姓名或暱稱<input name="name" required maxlength="50"></label><label>電話（可空白）<input name="phone" type="tel" maxlength="30"></label><label>人數<input name="people" type="number" min="1" value="1" required></label><label>金額（空白自動計算）<input name="total" type="number" min="0"></label><label>備註<input name="note" maxlength="500"></label><label class="ck"><input type="checkbox" name="paid">已收款</label><label class="ck"><input type="checkbox" name="costume">需要租借服裝</label><label class="ck"><input type="checkbox" name="teardown">加購撤裝 30 分鐘 +300（金額空白時自動加上）</label><button>新增到行事曆</button></form></details>
   <h3 id="oh"></h3><div class="tabs" id="of"></div><p class="m" id="onone" hidden></p>${list.map(b=>`<article class="od" data-day="${tw(b.starts_at).slice(0,10)}" data-st="${ofOf(b)}" style="margin-bottom:12px"><div><b>${esc(b.order_no)}</b>　${ST[b.status]}／${PAY[b.pay_status]}<br>${esc(b.price_snapshot.set_name)}　${when(b.starts_at,b.ends_at)}<br>${esc(b.name)}　<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a><br>${b.people} 人　${money(b.total)}
   <p class="m">${b.line_id?'LINE：'+esc(b.line_id)+'　':''}${esc(b.email)}${b.need_costume?'<br><b>需要租借服裝</b>':''}<br>${b.is_commercial?'　商業拍攝':''}${b.need_light?'　需燈具':''}${b.need_photographer?'　需攝影師':''}<br>${esc(b.note).replace(/\n/g,'<br>')}${b.last5?'<br>末五碼：'+esc(b.last5):''}</p>
-  ${b.proof_path?`<button class="alt" data-proof="${esc(b.proof_path)}">看付款截圖</button>`:''}${['pending','confirmed'].includes(b.status)&&b.pay_status!=='paid'?`<button data-a="paid" data-id="${b.id}">確認收款</button>`:''}${b.status==='confirmed'&&b.pay_status==='review'?`<button class="alt" data-a="mismatch" data-id="${b.id}">金額不符</button>`:''}${b.status==='confirmed'&&['paid','mismatch'].includes(b.pay_status)?`<button class="alt" data-copy="${b.id}">${b.pay_status==='paid'?'複製確認訊息（含入場密碼）':'複製款項不符訊息'}</button>${b.email?`<button data-mail="${b.id}">${b.pay_status==='paid'?'回信給客人（含入場密碼）':'回信給客人（款項不符）'}</button>`:''}`:''}${['pending','confirmed'].includes(b.status)?`<button class="alt" data-a="cancel" data-id="${b.id}">取消訂單</button>`:''}</div></article>`).join('')}
+  ${b.proof_path?`<button class="alt" data-proof="${esc(b.proof_path)}">看付款截圖</button>`:''}${['pending','confirmed'].includes(b.status)&&b.pay_status!=='paid'?`<button data-a="paid" data-id="${b.id}">確認收款</button>`:''}${b.status==='confirmed'&&b.pay_status==='review'?`<button class="alt" data-a="mismatch" data-id="${b.id}">金額不符</button>`:''}${b.status==='confirmed'&&['paid','mismatch'].includes(b.pay_status)?`<button class="alt" data-copy="${b.id}">${b.pay_status==='paid'?'複製確認訊息（含入場密碼）':'複製款項不符訊息'}</button>${b.email?`<button data-mail="${b.id}">${b.pay_status==='paid'?'再寄一次確認信（含入場密碼）':'回信給客人（款項不符）'}</button>`:''}`:''}${['pending','confirmed'].includes(b.status)?`<button class="alt" data-a="cancel" data-id="${b.id}">取消訂單</button>`:''}</div></article>`).join('')}
   <details class="box"><summary>匯款帳戶設定</summary><form id="bank"><label>客人送出預約後才看得到<textarea name="v" rows="3">${esc(bank[0]?.value)}</textarea></label><button>儲存</button></form></details>`;
-  orderCal(list);
+  orderCal(list);checkAuto();
   $('#ab').elements.set_id.onchange=e=>{const h=$('#ab').elements.hours;if(WHOLE&&e.target.value===WHOLE.id&&+h.value<2)h.value='2'};
   $('#ab').elements.plan_id.onchange=()=>usePlan($('#ab'));
   $('#ab').onsubmit=async e=>{
@@ -518,10 +527,11 @@ async function ordersAdmin(A,head){
   A.querySelectorAll('[data-mail]').forEach(btn=>btn.onclick=()=>sendMsg(list.find(x=>x.id===btn.dataset.mail),true));
   A.querySelectorAll('[data-copy]').forEach(btn=>btn.onclick=()=>sendMsg(list.find(x=>x.id===btn.dataset.copy)));
   A.querySelectorAll('[data-a]').forEach(btn=>btn.onclick=async()=>{
-    if(!confirm('確定要「'+btn.textContent+'」嗎？'))return;
-    const o=list.find(x=>x.id===btn.dataset.id);
+    const o=list.find(x=>x.id===btn.dataset.id),reply=btn.dataset.a==='paid'&&o.email;let code='';
+    if(reply){code=prompt('確認收到 '+money(o.total)+'？\n請輸入當日入場密碼，會寫進給客人的信');if(code===null)return;code=code.trim();if(!code)return alert('請輸入當日入場密碼')}
+    else if(!confirm('確定要「'+btn.textContent+'」嗎？'))return;
     const patch={paid:{status:'confirmed',pay_status:'paid',paid_at:new Date().toISOString()},mismatch:{pay_status:'mismatch'},cancel:{status:'cancelled'}}[btn.dataset.a];
-    try{await api('/rest/v1/bookings?id=eq.'+btn.dataset.id,{method:'PATCH',json:patch});if(btn.dataset.a==='paid')syncLedger(day(0).slice(0,7));if(btn.dataset.a==='cancel'&&o.pay_status==='paid')alert('已取消。這筆收入仍在帳上，退款後請到「記帳」新增一筆「退款」支出');admin()}catch(x){alert(x.message)}
+    try{await api('/rest/v1/bookings?id=eq.'+btn.dataset.id,{method:'PATCH',json:patch});if(btn.dataset.a==='paid')syncLedger(day(0).slice(0,7));if(reply)await replyMail({...o,...patch},code);if(btn.dataset.a==='cancel'&&o.pay_status==='paid')alert('已取消。這筆收入仍在帳上，退款後請到「記帳」新增一筆「退款」支出');admin()}catch(x){alert(x.message)}
   });
 }
 /* 記帳 */
