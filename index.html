@@ -107,20 +107,20 @@ const args=()=>({p_set:F.set_id.value,p_date:F.date.value,p_start:+F.start.value
 let seq=0;
 /* 時間：先點幾點開始，再點要幾小時；set_id、date、start、hours 四個隱藏欄位是真正送出的值 */
 let slotOk=false,slotNo='';
-const setNow=()=>SETS.find(x=>x.id===F.set_id.value);
+const setNow=()=>SETS.find(x=>x.id===F.set_id.value),closeOf=x=>x?.close_hour||24;
 function drawSets(){
   $('#setpick').innerHTML=SETS.map(x=>`<button type="button" data-s="${x.id}" class="${x.id===F.set_id.value?'on':''}" aria-pressed="${x.id===F.set_id.value}">${x.images?.[0]?`<img loading="lazy" src="${esc(src(x.images[0]))}" alt="">`:''}<span><b>${esc(x.name)}</b><small>${x.is_all?'整間包下，2 小時起':money(x.weekday_price)+' 起／小時'}${!x.is_all&&limited(x)?'<br>期間限定'+(x.open_to?'，到 '+md(x.open_to):''):''}</small></span></button>`).join('');
   $('#setpick').querySelectorAll('button').forEach(b=>b.onclick=()=>{F.set_id.value=b.dataset.s;refresh();calendar(true)});
 }
 function slotRule(busy){
-  const p=PROMOS.find(x=>x.id===picked),pl=planOf(F.plan_id.value),fix=isFixed(pl)?pl.hours:0,min=fix||p?.min_hours||(setNow()?.is_all?2:1),end=p?p.hour_to:24,from=p?p.hour_from:8;
+  const p=PROMOS.find(x=>x.id===picked),pl=planOf(F.plan_id.value),fix=isFixed(pl)?pl.hours:0,min=fix||p?.min_hours||(setNow()?.is_all?2:1),end=Math.min(p?p.hour_to:24,closeOf(setNow())),from=p?p.hour_from:8;
   const fits=(h,n)=>h>=from&&h+n<=end&&!busy.some(x=>x>=h&&x<h+n);
   return{min,fits,hours:h=>fix?[fix]:Array.from({length:12},(_,i)=>i+1).filter(n=>n>=min&&fits(h,n))};
 }
 function drawSlots(busy){
   const st=+F.start.value,n=+F.hours.value,R=slotRule(busy),some=Array.from({length:16},(_,i)=>i+8).some(h=>R.fits(h,R.min));
   const btn=h=>{const b=busy.includes(h),ok=R.fits(h,R.min),on=slotOk&&h===st;return `<button type="button" data-h="${h}" class="${on?'on':''}" aria-pressed="${on}" ${ok?'':'disabled'}>${h}:00${b?'<small>已約</small>':ok?'':'<small>不能選</small>'}</button>`};
-  $('#slots').innerHTML=(some?`<p class="lb"><b>幾點開始？</b></p>${[['上午',8,12],['下午',12,18],['晚上',18,24]].map(([l,a,z])=>`<div class="sr"><span>${l}</span><div>${Array.from({length:z-a},(_,i)=>btn(a+i)).join('')}</div></div>`).join('')}`:'')
+  $('#slots').innerHTML=(some?`<p class="lb"><b>幾點開始？</b></p>${[['上午',8,12],['下午',12,18],['晚上',18,24]].filter(x=>x[1]<closeOf(setNow())).map(([l,a,z])=>`<div class="sr"><span>${l}</span><div>${Array.from({length:Math.min(z,closeOf(setNow()))-a},(_,i)=>btn(a+i)).join('')}</div></div>`).join('')}${closeOf(setNow())<24?`<p class="m">這個棚景開放到晚上 ${closeOf(setNow())-12} 點</p>`:''}`:'')
    +(slotOk?`<p class="lb"><b>要租幾小時？</b></p><div class="hr">${R.hours(st).map(x=>`<button type="button" data-n="${x}" class="${x===n?'on':''}" aria-pressed="${x===n}">${x} 小時<small>到 ${st+x}:00</small></button>`).join('')}</div>`:'');
   $('#slots').querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const h=+b.dataset.h;F.hours.value=slotOk&&R.hours(h).includes(n)?n:R.min;F.start.value=h;slotOk=true;slotNo='';refresh()});
   $('#slots').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{F.hours.value=b.dataset.n;refresh()});
@@ -153,6 +153,7 @@ async function refresh(){
     else{h=rent+promo+(plan?'<br>目前的優惠比較划算，已幫你套用':'')}
     const st=+F.start.value,td=F.teardown.checked,clash=busy.some(x=>x>=st&&x<st+ +F.hours.value+(td?.5:0));
     if(td){total+=300;h+='<br>加購撤裝 30 分鐘 NT$300'}
+    if(td&&closeOf(setNow())<24&&st+ +F.hours.value>=closeOf(setNow()))h+='<br><b class="g">⚠ 加購撤裝會超過開放時間，請提早 1 小時結束，或取消加購</b>';
     $('#price').innerHTML=h+`<br><b>合計 ${money(total)}</b>`+(clash?'<br><b class="g">⚠ 這個時段已經有人預約，請改選其他時段</b>':'');
   }catch(e){if(me===seq)$('#price').textContent=e.message}
 }
@@ -217,10 +218,10 @@ async function calendar(keep){
   if(!keep||!calList[M])try{calList[M]=await rpc('busy_month',{p_from:M+'-01',p_to:M+'-'+n})}catch(e){fail=true}
   if(calM!==M)return;
   const s=setNow(),by={};(calList[M]||[]).forEach(b=>(by[tw(b.starts_at).slice(0,10)]??=[]).push(b));
-  const used=k=>{const x=new Set();(by[k]||[]).filter(b=>!s||s.is_all||uses(b,s)).forEach(b=>{const a=(Date.parse(b.starts_at)-Date.parse(k+'T00:00:00+08:00'))/36e5,z=(Date.parse(b.ends_at)-Date.parse(k+'T00:00:00+08:00'))/36e5;for(let h=8;h<24;h++)if(h<z&&h+1>a)x.add(h)});return x.size};
+  const used=k=>{const x=new Set();(by[k]||[]).filter(b=>!s||s.is_all||uses(b,s)).forEach(b=>{const a=(Date.parse(b.starts_at)-Date.parse(k+'T00:00:00+08:00'))/36e5,z=(Date.parse(b.ends_at)-Date.parse(k+'T00:00:00+08:00'))/36e5;for(let h=8;h<closeOf(s);h++)if(h<z&&h+1>a)x.add(h)});return x.size};
   const can=k=>k>=F.date.min&&k<=F.date.max&&(!s||openOn(s,k));
   let h=`<div class="calh"><button type="button" data-m="-1" aria-label="上個月" ${M<=day(0).slice(0,7)?'disabled':''}>‹</button><b>${y} 年 ${m} 月</b><button type="button" data-m="1" aria-label="下個月" ${M>=F.date.max.slice(0,7)?'disabled':''}>›</button></div><div class="calg">${[...'日一二三四五六'].map(x=>`<i>${x}</i>`).join('')}${'<span></span>'.repeat(lead)}`,part=false;
-  for(let d=1;d<=n;d++){const k=M+'-'+String(d).padStart(2,'0'),c=can(k),u=c?used(k):0,full=u>=16;if(u&&!full)part=true;h+=`<button type="button" data-d="${k}" class="${!c||full?'past ':''}${k===calD?'on':''}">${d}${full?'<small>約滿</small>':u?'<small>部分</small>':''}</button>`}
+  for(let d=1;d<=n;d++){const k=M+'-'+String(d).padStart(2,'0'),c=can(k),u=c?used(k):0,full=u>=closeOf(s)-8;if(u&&!full)part=true;h+=`<button type="button" data-d="${k}" class="${!c||full?'past ':''}${k===calD?'on':''}">${d}${full?'<small>約滿</small>':u?'<small>部分</small>':''}</button>`}
   h+='</div>';
   if(fail)h+='<p class="m">行事曆暫時讀不到，請重新整理</p>';
   else if(calD&&!can(calD))h+=`<p class="g">${calD<day(0)?'這天已經過了':calD<F.date.min?'一週內的時段請<a class="g" target="_blank" rel="noopener" href="https://lin.ee/8MBng9S"><u>私訊 LINE</u></a> 預約':calD>F.date.max?'這天還沒開放預約':esc(s.name)+'這天沒有開放，請改選其他日期或棚景'}</p>`;
@@ -370,7 +371,7 @@ const pastCard=c=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3>${c.role?`<p cl
 let PROMOS=[];
 const hh=h=>String(h).padStart(2,'0')+':00';
 const promoOf=c=>PROMOS.filter(p=>p.set_id===c.id&&p.is_active).map(p=>`<p style="background:#faf5f5;border-left:4px solid #ac1f24;padding:8px 10px;margin:8px 0"><b class="g">${esc(p.name)}　${zhe(100-p.percent_off)} 折</b><br><span class="m">${hh(p.hour_from)}–${hh(p.hour_to)}${p.min_hours>1?`，租滿 ${p.min_hours} 小時`:''}${p.discounted_hours?`，前 ${p.discounted_hours} 小時打折`:''}</span></p>`).join('');
-const setCard=(c,btn='')=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3><span class="mk ${limited(c)?'lim':''}">${period(c)}</span>${c.size_text?`<p class="m">棚內大小${esc(c.size_text)}</p>`:''}${c.weekday_price>0?`<dl><dt>平日</dt><dd>${money(c.weekday_price)}／小時</dd><dt>假日</dt><dd>${money(c.holiday_price)}／小時</dd><dt>商業拍攝及動態拍攝</dt><dd>${money(c.commercial_price)}／小時</dd></dl>`:`<p class="g"><b>價格與預約請私訊 LINE @279cmcsz</b></p>`}${promoOf(c)&&promoOf(c)+'<p class="m">預約時自動折扣，擇一套用較優惠的方案，不含商業拍攝</p>'}<p>${c.weekday_price>0?`基本人數 ${c.base_people} 人${c.max_extra_people?`，每增加 1 人加收 ${money(c.extra_person_fee)}，最多增加 ${c.max_extra_people} 人`:''}<br>`:''}${esc(c.description)}</p>${btn}</div></article>`;
+const setCard=(c,btn='')=>`<article>${car(c)}<div><h3>${esc(c.name)}</h3><span class="mk ${limited(c)?'lim':''}">${period(c)}</span><p class="m">開放時間 08:00–${closeOf(c)}:00</p>${c.size_text?`<p class="m">棚內大小${esc(c.size_text)}</p>`:''}${c.weekday_price>0?`<dl><dt>平日</dt><dd>${money(c.weekday_price)}／小時</dd><dt>假日</dt><dd>${money(c.holiday_price)}／小時</dd><dt>商業拍攝及動態拍攝</dt><dd>${money(c.commercial_price)}／小時</dd></dl>`:`<p class="g"><b>價格與預約請私訊 LINE @279cmcsz</b></p>`}${promoOf(c)&&promoOf(c)+'<p class="m">預約時自動折扣，擇一套用較優惠的方案，不含商業拍攝</p>'}<p>${c.weekday_price>0?`基本人數 ${c.base_people} 人${c.max_extra_people?`，每增加 1 人加收 ${money(c.extra_person_fee)}，最多增加 ${c.max_extra_people} 人`:''}<br>`:''}${esc(c.description)}</p>${btn}</div></article>`;
 const bookBtns=el=>el.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{location.hash='#status';F.set_id.value=b.dataset.ws;refresh();setTimeout(()=>$('#step2').scrollIntoView({behavior:'smooth'}),300)});
 function paint(){
   $('#setlist').innerHTML=ALLSETS.filter(s=>s.is_published&&!ended(s)).map(s=>setCard(s)).join('');
@@ -406,10 +407,10 @@ async function siteAdmin(A,head){
   const isSet=tab==='set',isPast=tab==='past',isWork=tab==='works',isOne=tab==='onestop',multi=isSet||isPast||isWork||isOne,table=isSet?'sets':'site_items',list=isSet?ALLSETS:ITEMS.filter(i=>i.kind===tab);
   const c=list.find(x=>x.id===edit)||(isSet?{base_people:3,extra_person_fee:200,max_extra_people:0,description:'含前30分鐘整裝。',is_published:true,images:[]}:{images:[]});
   const inp=(n,l,x='')=>`<label>${l}<input name="${n}" value="${esc(c[n])}" ${x}></label>`,num=(n,l)=>inp(n,l,'type="number" min="0" required');
-  const fields=isSet?inp('name','棚景名稱','required maxlength="60"')+`<label>開放方式<select name="_t"><option value="">常駐棚景</option><option value="1" ${limited(c)?'selected':''}>期間限定</option></select></label><div class="two" id="opd">${inp('open_from','開始日期（可空白）','type="date"')}${inp('open_to','結束日期（填了到期自動下架）','type="date"')}</div>`+inp('size_text','棚內大小','placeholder="長4×寬4×高3 公尺"')+num('weekday_price','平日價／小時')+num('holiday_price','假日價／小時')+num('commercial_price','商業及動態價／小時')+inp('base_people','基本人數','type="number" min="1" required')+num('extra_person_fee','每多 1 人加收')+num('max_extra_people','最多可加幾人')+inp('description','說明（道具等）','maxlength="300"')+`<label class="ck"><input type="checkbox" name="is_published" ${c.is_published?'checked':''}>顯示在前台並開放預約</label>`
+  const fields=isSet?inp('name','棚景名稱','required maxlength="60"')+`<label>開放方式<select name="_t"><option value="">常駐棚景</option><option value="1" ${limited(c)?'selected':''}>期間限定</option></select></label><div class="two" id="opd">${inp('open_from','開始日期（可空白）','type="date"')}${inp('open_to','結束日期（填了到期自動下架）','type="date"')}</div>`+`<label>最晚開放到<select name="close_hour">${[18,19,20,21,22,23,24].map(h=>`<option value="${h}" ${h===(c.close_hour||20)?'selected':''}>${h}:00</option>`).join('')}</select></label>`+inp('size_text','棚內大小','placeholder="長4×寬4×高3 公尺"')+num('weekday_price','平日價／小時')+num('holiday_price','假日價／小時')+num('commercial_price','商業及動態價／小時')+inp('base_people','基本人數','type="number" min="1" required')+num('extra_person_fee','每多 1 人加收')+num('max_extra_people','最多可加幾人')+inp('description','說明（道具等）','maxlength="300"')+`<label class="ck"><input type="checkbox" name="is_published" ${c.is_published?'checked':''}>顯示在前台並開放預約</label>`
     :inp('name',tab==='team'?'名字':isWork?'作品／角色名稱':isOne?'方案名稱':'名稱','required maxlength="80"')+(isOne?inp('price','起價（空白就顯示「價格請私訊 LINE」）','type="number" min="0"')+`<label>內容說明<textarea name="description" rows="6" maxlength="300">${esc(c.description)}</textarea></label>`:'')+(isWork?inp('role','Coser、攝影（可空白）','maxlength="60" placeholder="例如：Coser 小明／攝影 小華"')+`<label>在哪個棚拍的<select name="set_id"><option value="">不顯示</option>${ALLSETS.map(x=>`<option value="${x.id}" ${x.id===c.set_id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`+inp('description','說明（可空白）','maxlength="300"')+`<label class="ck"><input type="checkbox" name="is_onestop" ${c.is_onestop?'checked':''}>這是一條龍服務的作品（官網會標示）</label>`+'<p class="m">放客人的作品前，記得先問過本人。</p>':'')+(isPast?inp('role','展出期間（可空白）','maxlength="60" placeholder="例如：2026/09–2026/12"')+inp('description','說明（可空白）','maxlength="300"'):'')+(tab==='team'?inp('role','身分','placeholder="特約攝影"')+inp('fb','FB 網址','type="url"')+inp('ig','IG 網址','type="url"'):'');
   A.innerHTML=head+`<h3>${edit?'編輯':'＋新增'}${KIND[tab]}</h3><form id="sf"><label>照片${multi?'（可多選，第一張是封面）':''}<input name="files" type="file" accept="image/*" ${multi?'multiple':''}></label>${edit&&c.images.length?'<p class="m">不選新照片就保留原本的；選了會換掉。</p>':''}${fields}<button>${edit?'儲存修改':'新增'}</button>${edit?'<button type="button" class="alt" id="cancel">返回清單</button>':''}${edit&&isSet?'<button type="button" class="alt" id="topast">移到過去棚景</button>':''}${delBtn('刪除')}</form>
-  <div class="lst"><h3>全部${KIND[tab]}（${list.length}）</h3>${list.map(x=>arow(x.id,x.images[0],esc(x.name),isSet?`平日 ${money(x.weekday_price)}・假日 ${money(x.holiday_price)}<br>${period(x)}${!x.is_published?'・<em>已下架</em>':ended(x)?'・<em>已結束，顯示在過去棚景</em>':''}`:x.kind==='onestop'?(x.price!=null?money(x.price)+' 起':'私訊報價'):esc(x.role))).join('')||'<p class="m">目前沒有資料</p>'}</div>`;
+  <div class="lst"><h3>全部${KIND[tab]}（${list.length}）</h3>${list.map(x=>arow(x.id,x.images[0],esc(x.name),isSet?`平日 ${money(x.weekday_price)}・假日 ${money(x.holiday_price)}・到 ${closeOf(x)}:00<br>${period(x)}${!x.is_published?'・<em>已下架</em>':ended(x)?'・<em>已結束，顯示在過去棚景</em>':''}`:x.kind==='onestop'?(x.price!=null?money(x.price)+' 起':'私訊報價'):esc(x.role))).join('')||'<p class="m">目前沒有資料</p>'}</div>`;
   if(isSet){const t=$('#sf').elements.namedItem('_t'),f=()=>$('#opd').hidden=!t.value;t.onchange=f;f()}
   if($('#topast'))$('#topast').onclick=async e=>{
     if(!confirm('把「'+c.name+'」移到過去棚景？官網會停止這個棚景的預約，已經約好的訂單不受影響。'))return;
@@ -424,7 +425,7 @@ async function siteAdmin(A,head){
     e.preventDefault();const f=e.target,b=f.querySelector('button');b.disabled=true;b.textContent='儲存中…';
     try{
       const v=Object.fromEntries(new FormData(f));delete v.files;v.name=v.name.trim();
-      if(isSet){['weekday_price','holiday_price','commercial_price','base_people','extra_person_fee','max_extra_people'].forEach(k=>v[k]=+v[k]);v.is_published=f.elements.is_published.checked;
+      if(isSet){['close_hour','weekday_price','holiday_price','commercial_price','base_people','extra_person_fee','max_extra_people'].forEach(k=>v[k]=+v[k]);v.is_published=f.elements.is_published.checked;
         const lim=v._t;delete v._t;v.is_limited=!!lim;v.open_from=lim&&v.open_from||null;v.open_to=lim&&v.open_to||null;
         if(v.open_from&&v.open_to&&v.open_from>v.open_to)throw new Error('結束日期不能早於開始日期')}
       const files=[...f.elements.files.files];
