@@ -51,6 +51,8 @@ const API='https://hbrkvvxwslqilpvpryqx.supabase.co', KEY='sb_publishable_C701CD
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const MAIL='https://script.google.com/macros/s/AKfycbxG939SEMiXuwEci3ueNQNnyZX96mdG_5S7DtC9Fd4uB13tBP4bj8WCuraqJacNw3BkzQ/exec'; /* Google 寄信網址 */
 const notify=(no,token)=>MAIL&&fetch(MAIL,{method:'POST',mode:'no-cors',keepalive:true,body:JSON.stringify({no,token})}).catch(()=>{});
+/* 包場：會同時佔用全部棚景 */
+let WHOLE=null;const uses=(b,s)=>b.set_id===s.id||!!WHOLE&&b.set_id===WHOLE.id;
 let SETS=[], LIVE=false, session=null;
 try{session=JSON.parse(localStorage.mb||'null')}catch(e){}
 const save=s=>{session=s;try{s?localStorage.mb=JSON.stringify(s):localStorage.removeItem('mb')}catch(e){}};
@@ -92,6 +94,7 @@ const args=()=>({p_set:F.set_id.value,p_date:F.date.value,p_start:+F.start.value
 let seq=0;
 async function refresh(){
   const me=++seq;
+  if(WHOLE&&F.set_id.value===WHOLE.id&&+F.hours.value<2)F.hours.value='2';
   const plan=usePlan(F);
   if(!LIVE){$('#price').textContent='預覽中：上線後這裡會自動算金額、顯示已被預約的時段';return}
   if(!F.date.value){$('#price').textContent='請先選日期';return}
@@ -142,7 +145,7 @@ async function calendar(){
   for(let d=1;d<=n;d++){const k=calM+'-'+String(d).padStart(2,'0');h+=`<button type="button" data-d="${k}" class="${k<day(0)?'past ':''}${k===calD?'on':''}">${d}${by[k]?`<small>${by[k].length} 筆</small>`:''}</button>`}
   h+='</div>';
   if(fail)h+='<p class="m">行事曆暫時讀不到</p>';
-  else if(calD.startsWith(calM))h+=`<div class="cald"><b>${+calD.slice(5,7)}/${+calD.slice(8)} 預約情形</b>${SETS.map(s=>{const t=(by[calD]||[]).filter(b=>b.set_id===s.id).map(b=>tw(b.starts_at).slice(11,16)+'–'+(tw(b.ends_at).slice(11,16)==='00:00'?'24:00':tw(b.ends_at).slice(11,16)));return `<p>${esc(s.name)}<span class="${t.length?'g':'m'}">${t.length?t.join('、')+' 已預約':openOn(s,calD)?'可預約':'未開放'}</span></p>`}).join('')}${calD>=F.date.min&&calD<=F.date.max?'<button type="button" id="go">預約這一天</button>':calD<F.date.min?(calD>=day(0)?'<p class="g">一週內的時段請私訊 LINE 預約</p>':''):'<p class="g">這天還沒開放預約</p>'}</div>`;
+  else if(calD.startsWith(calM))h+=`<div class="cald"><b>${+calD.slice(5,7)}/${+calD.slice(8)} 預約情形</b>${SETS.filter(s=>!s.is_all).map(s=>{const t=(by[calD]||[]).filter(b=>uses(b,s)).map(b=>tw(b.starts_at).slice(11,16)+'–'+(tw(b.ends_at).slice(11,16)==='00:00'?'24:00':tw(b.ends_at).slice(11,16)));return `<p>${esc(s.name)}<span class="${t.length?'g':'m'}">${t.length?t.join('、')+' 已預約':openOn(s,calD)?'可預約':'未開放'}</span></p>`}).join('')}${calD>=F.date.min&&calD<=F.date.max?'<button type="button" id="go">預約這一天</button>':calD<F.date.min?(calD>=day(0)?'<p class="g">一週內的時段請私訊 LINE 預約</p>':''):'<p class="g">這天還沒開放預約</p>'}</div>`;
   else h+='<p class="m">點日期看各棚景時段</p>';
   el.innerHTML=h;
   $('#go')?.addEventListener('click',()=>$('#bf').scrollIntoView({behavior:'smooth'}));
@@ -251,9 +254,9 @@ function paint(){
 async function loadSite(){
   try{
     const [a,b]=await Promise.all([api('/rest/v1/sets?select=*&order=sort,created_at'),api('/rest/v1/site_items?select=*&order=sort,created_at')]);
-    ALLSETS=a;ITEMS=b;SETS=a.filter(s=>s.is_published&&!ended(s));LIVE=true;
+    ALLSETS=a.filter(s=>!s.is_all);WHOLE=a.find(s=>s.is_all&&s.is_published);ITEMS=b;SETS=ALLSETS.filter(s=>s.is_published&&!ended(s));if(WHOLE)SETS.push(WHOLE);LIVE=true;
   }catch(e){SETS=DEF_SETS.map(s=>({id:'',name:s.name}))}
-  const keepSet=F.set_id.value;F.set_id.innerHTML=SETS.map(s=>`<option value="${s.id}">${esc(s.name)}${span(s)?'（'+span(s)+'）':''}</option>`).join('');
+  const keepSet=F.set_id.value;F.set_id.innerHTML=SETS.map(s=>`<option value="${s.id}">${esc(s.name)}${s.is_all?'（全部棚景，2 小時起）':span(s)?'（'+span(s)+'）':''}</option>`).join('');
   if(SETS.some(s=>s.id===keepSet))F.set_id.value=keepSet;
   try{PLANS=await api('/rest/v1/plans?select=*&order=created_at')}catch(e){PLANS=[]}
   F.plan_id.innerHTML=planOpts();$('#planbox').hidden=$('#pnote').hidden=!PLANS.some(p=>p.is_active);usePlan(F);
@@ -474,7 +477,7 @@ function orderCal(list){
   for(let d=1;d<=n;d++){const k=oM+'-'+String(d).padStart(2,'0'),t=by[k]||[];h+=`<button type="button" data-d="${k}" class="${k<day(0)?'past ':''}${k===oD?'on ':''}${t.some(b=>b.pay_status==='review')?'rv ':t.some(b=>b.status==='pending')?'wt':''}">${d}${t.length?`<small>${t.length} 筆</small>`:''}</button>`}
   h+='</div><p class="m"><span class="lg rv"></span>有待核帳　<span class="lg wt"></span>有待付款</p>';
   if(oD){
-    h+=`<div class="cald"><b>${+oD.slice(5,7)}/${+oD.slice(8)} 各棚景時段</b>${ALLSETS.map(s=>{const t=(by[oD]||[]).filter(b=>b.set_id===s.id).sort((a,b)=>a.starts_at<b.starts_at?-1:1);return t.length||s.is_published?`<p>${esc(s.name)}<span class="${t.length?'g':'m'}">${t.map(b=>when(b.starts_at,b.ends_at).split(' ').pop()+' '+esc(b.name)).join('<br>')||(openOn(s,oD)?'空檔':'未開放')}</span></p>`:''}).join('')}</div><div class="two"><button type="button" id="oadd">在這天新增預約</button><button type="button" class="alt" id="oall">看全部訂單</button></div>`;
+    h+=`<div class="cald"><b>${+oD.slice(5,7)}/${+oD.slice(8)} 各棚景時段</b>${ALLSETS.map(s=>{const t=(by[oD]||[]).filter(b=>uses(b,s)).sort((a,b)=>a.starts_at<b.starts_at?-1:1);return t.length||s.is_published?`<p>${esc(s.name)}<span class="${t.length?'g':'m'}">${t.map(b=>when(b.starts_at,b.ends_at).split(' ').pop()+' '+esc(b.name)).join('<br>')||(openOn(s,oD)?'空檔':'未開放')}</span></p>`:''}).join('')}</div><div class="two"><button type="button" id="oadd">在這天新增預約</button><button type="button" class="alt" id="oall">看全部訂單</button></div>`;
   }
   const el=$('#ocal');el.innerHTML=h;
   const all=[...document.querySelectorAll('.od')],n1=k=>all.filter(a=>!k||a.dataset.st.includes(k)).length;
@@ -497,6 +500,7 @@ async function ordersAdmin(A,head){
   ${b.proof_path?`<button class="alt" data-proof="${esc(b.proof_path)}">看付款截圖</button>`:''}${['pending','confirmed'].includes(b.status)&&b.pay_status!=='paid'?`<button data-a="paid" data-id="${b.id}">確認收款</button>`:''}${b.status==='confirmed'&&b.pay_status==='review'?`<button class="alt" data-a="mismatch" data-id="${b.id}">金額不符</button>`:''}${b.status==='confirmed'&&['paid','mismatch'].includes(b.pay_status)?`<button class="alt" data-mail="${b.id}">${b.pay_status==='paid'?'複製確認訊息（含入場密碼）':'複製款項不符訊息'}</button>`:''}${['pending','confirmed'].includes(b.status)?`<button class="alt" data-a="cancel" data-id="${b.id}">取消訂單</button>`:''}</div></article>`).join('')}
   <details class="box"><summary>匯款帳戶設定</summary><form id="bank"><label>客人送出預約後才看得到<textarea name="v" rows="3">${esc(bank[0]?.value)}</textarea></label><button>儲存</button></form></details>`;
   orderCal(list);
+  $('#ab').elements.set_id.onchange=e=>{const h=$('#ab').elements.hours;if(WHOLE&&e.target.value===WHOLE.id&&+h.value<2)h.value='2'};
   $('#ab').elements.plan_id.onchange=()=>usePlan($('#ab'));
   $('#ab').onsubmit=async e=>{
     e.preventDefault();const f=e.target,v=k=>f.elements[k].value.trim(),h=+v('start'),n=+v('hours'),btn=f.querySelector('button');
