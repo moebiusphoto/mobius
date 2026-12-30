@@ -383,12 +383,15 @@ async function admin(){
     if(u[0]?.role!=='admin'){A.innerHTML='<h2>沒有權限</h2><p>這個帳號不是管理者。</p><button id="out">登出</button>';$('#out').onclick=()=>{save(null);admin()};return}
     const site={...KIND,news:'公告',plan:'方案'},isSite=tab in site;
     const head=`<div class="abar"><a href="#home">← 返回官網</a><button type="button" id="out">登出</button></div><div class="main4">${[['order','訂單'],['money','記帳'],['cloth','服裝'],['set','網站內容']].map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k||k==='set'&&isSite?'on':''}">${l}</button>`).join('')}</div>${isSite?`<div class="tabs">${Object.entries(site).map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
-    if(tab==='cloth'){await loadClothes();clothesAdmin(A,head)}else if(tab==='news')await newsAdmin(A,head);else if(tab==='plan')await planAdmin(A,head);else if(tab==='money')await moneyAdmin(A,head);else if(KIND[tab])await siteAdmin(A,head);else await ordersAdmin(A,head);
+    if(tab==='cloth'){const [,o]=await Promise.all([loadClothes(),api('/rest/v1/costume_owners?select=*')]);OWN=Object.fromEntries(o.map(x=>[x.costume_id,x.owner]));clothesAdmin(A,head)}else if(tab==='news')await newsAdmin(A,head);else if(tab==='plan')await planAdmin(A,head);else if(tab==='money')await moneyAdmin(A,head);else if(KIND[tab])await siteAdmin(A,head);else await ordersAdmin(A,head);
     tidy(A);
     A.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;edit=null;admin()});
     $('#out').onclick=()=>{save(null);admin()};
   }catch(x){A.innerHTML=`<p>${esc(x.message)}</p><a class="g" href="#home">回網站</a>`}
 }
+/* 每件衣服是哪位管理員的：另外存放，只有管理者登入後讀得到 */
+let OWN={};
+const saveOwn=(id,owner)=>owner?api('/rest/v1/costume_owners',{json:{costume_id:id,owner},headers:{Prefer:'resolution=merge-duplicates'}}):OWN[id]?api('/rest/v1/costume_owners?costume_id=eq.'+id,{method:'DELETE'}):null;
 function clothesAdmin(A,head){
   const c=CL.find(x=>x.id===edit)||{scope:'studio',status:'可租借',images:[]};
   const names=[...new Set([...WORKS,...CL.map(x=>x.work)])];
@@ -399,15 +402,16 @@ function clothesAdmin(A,head){
   ${edit&&c.images.length?'<p class="m">不選新照片就保留原本的；選了會整組換掉。</p>':''}
   <label id="wpick">作品分類<select name="work" required><option value="">請選擇作品</option>${names.map(n=>`<option value="${esc(n)}" ${n===c.work?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label id="wnew" hidden>新作品名稱<input name="newwork" maxlength="50" placeholder="例如：鬼滅之刃"></label><button type="button" class="wbtn" id="wbtn">＋新增作品</button>
   ${inp('name','角色／服裝名稱','required maxlength="60"')}${inp('maker','廠家','maxlength="60" list="mkl" placeholder="可空白，有填會顯示在官網"')}<datalist id="mkl">${[...new Set(CL.map(x=>x.maker).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+  <label>這件是哪位管理員的（只有後台看得到）<input name="owner" value="${esc(OWN[edit])}" maxlength="30" list="owl" placeholder="可空白"></label><datalist id="owl">${[...new Set(Object.values(OWN))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
   <div class="two">${inp('size','尺寸','maxlength="20"')}${inp('price','租金','type="number" min="0"')}</div>
   <div class="two"><label>租借範圍<select name="scope">${opt(SC,c.scope)}</select></label><label>狀態<select name="status">${opt(Object.fromEntries(['可租借','已預約','租借中','清洗中','整理中','維修中','暫停租借'].map(s=>[s,s])),c.status)}</select></label></div>
   ${inp('contents','包含配件','maxlength="500"')}
   <div class="two">${inp('deposit','押金（可空白）','type="number" min="0"')}${inp('rental_days','租期天數（可空白）','type="number" min="1"')}</div>
   ${edit?'':'<label class="ck"><input type="checkbox" name="batch">批次上傳：每張照片各建一件（名稱之後再填）</label>'}
   <button>${edit?'儲存修改':'新增'}</button>${edit?'<button type="button" class="alt" id="cancel">返回清單</button>':''}${delBtn('刪除這件服裝')}</form>
-  <div class="lst"><h3>全部服裝（${CL.length}）</h3><input id="cq" type="search" placeholder="搜尋作品、角色、廠家" aria-label="搜尋服裝"><div id="clist"></div></div>`;
-  const show=()=>{const q=$('#cq').value.trim().toLowerCase(),l=CL.filter(x=>!q||[x.work,x.name,x.maker,x.size,x.status].join(' ').toLowerCase().includes(q));
-    $('#clist').innerHTML=[...new Set(l.map(x=>x.work))].map(w=>{const t=l.filter(x=>x.work===w);return`<details class="wk" ${q?'open':''}><summary>${esc(w)}<span>${t.length} 件</span></summary>${t.map(x=>arow(x.id,x.images[0],esc(x.name),[x.maker&&esc(x.maker),x.size&&esc(x.size),x.price!=null?money(x.price):'未填價格',SC[x.scope],x.status!=='可租借'&&'<em>'+x.status+'</em>'].filter(Boolean).join('・'))).join('')}</details>`}).join('')||'<p class="m">找不到符合的服裝</p>';goEdit($('#clist'))};
+  <div class="lst"><h3>全部服裝（${CL.length}）</h3><input id="cq" type="search" placeholder="搜尋作品、角色、廠家、管理員" aria-label="搜尋服裝"><div id="clist"></div></div>`;
+  const show=()=>{const q=$('#cq').value.trim().toLowerCase(),l=CL.filter(x=>!q||[x.work,x.name,x.maker,x.size,x.status,OWN[x.id]].join(' ').toLowerCase().includes(q));
+    $('#clist').innerHTML=[...new Set(l.map(x=>x.work))].map(w=>{const t=l.filter(x=>x.work===w);return`<details class="wk" ${q?'open':''}><summary>${esc(w)}<span>${t.length} 件</span></summary>${t.map(x=>arow(x.id,x.images[0],esc(x.name),[OWN[x.id]&&'<b>'+esc(OWN[x.id])+'</b>',x.maker&&esc(x.maker),x.size&&esc(x.size),x.price!=null?money(x.price):'未填價格',SC[x.scope],x.status!=='可租借'&&'<em>'+x.status+'</em>'].filter(Boolean).join('・'))).join('')}</details>`}).join('')||'<p class="m">找不到符合的服裝</p>';goEdit($('#clist'))};
   $('#cq').oninput=show;show();
   zoom();
   $('#cf').onsubmit=async e=>{
@@ -415,21 +419,23 @@ function clothesAdmin(A,head){
     try{
       const v=Object.fromEntries(new FormData(f));delete v.files;
       if(!$('#wnew').hidden){const t=v.newwork.trim();if(!t)throw new Error('請輸入新作品名稱');v.work=names.find(n=>n.toLowerCase()===t.toLowerCase())||t}
-      delete v.newwork;v.name=v.name.trim();v.maker=v.maker.trim()||null;
+      const owner=v.owner.trim();delete v.owner;delete v.newwork;v.name=v.name.trim();v.maker=v.maker.trim()||null;
       ['price','deposit','rental_days'].forEach(k=>v[k]=v[k]===''?null:+v[k]);
       const many=f.batch?.checked;delete v.batch;
       const files=[...f.files.files];
       if(many){
         if(!files.length)throw new Error('請先選照片');
-        let done=0;
+        let done=0,nid;
         for(const file of files){
           b.textContent=`上傳中 ${done+1}／${files.length}`;
-          try{await api('/rest/v1/costumes',{json:{...v,name:'未命名',images:[await upload(file)]}});done++}
+          try{await api('/rest/v1/costumes',{json:{...v,id:nid=crypto.randomUUID(),name:'未命名',images:[await upload(file)]}});done++;await saveOwn(nid,owner)}
           catch(x){await admin();throw new Error(`已完成 ${done} 張，其餘請重選上傳（${x.message}）`)}
         }
       }else{
+        const nid=crypto.randomUUID();
         if(files.length){v.images=[];for(const file of files)v.images.push(await upload(file))}
-        await api('/rest/v1/costumes'+(edit?'?id=eq.'+edit:''),{method:edit?'PATCH':'POST',json:v});
+        await api('/rest/v1/costumes'+(edit?'?id=eq.'+edit:''),{method:edit?'PATCH':'POST',json:edit?v:{...v,id:nid}});
+        try{await saveOwn(edit||nid,owner)}catch(x){alert('服裝已儲存，但管理員沒有存到，請再編輯一次')}
       }
       edit=null;await admin();
     }catch(x){alert('儲存失敗：'+x.message);b.disabled=false;b.textContent='再試一次'}
