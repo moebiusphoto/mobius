@@ -568,45 +568,63 @@ function zip(files){
   return new Blob([...out,...dir,pack([0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[pos,4],[0,2])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 function ledgerXlsx(month,rows){
-  const [y,m]=month.split('-').map(Number),X=t=>String(t??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  /* 樣式：1 標題 2 表頭 3 文字 4 金額 5 日期 6 總計金額 7 總計標籤 8 小標題 9 說明 10 筆數 */
-  const T=(c,v,st=3)=>`<c r="${c}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`,N=(c,v,st=4)=>`<c r="${c}" s="${st}"><v>${v}</v></c>`,Fx=(c,f,v,st=4)=>`<c r="${c}" s="${st}"><f>${X(f)}</f><v>${v}</v></c>`,B=(c,st=3)=>`<c r="${c}" s="${st}"/>`;
-  const row=(n,cells,h)=>`<row r="${n}"${h?` ht="${h}" customHeight="1"`:''}>${cells}</row>`;
-  const sheet=(cols,data,merges,extra='',view='')=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0">${view}</sheetView></sheetViews><cols>${cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${data}</sheetData>${extra}<mergeCells count="${merges.length}">${merges.map(x=>`<mergeCell ref="${x}"/>`).join('')}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`;
-  const list=[...rows].sort((a,b)=>a.happened_on<b.happened_on?-1:a.happened_on>b.happened_on?1:0),end=Math.max(list.length+3,4),serial=d=>Math.round(Date.parse(d+'T00:00:00Z')/864e5)+25569;
-  const sum=f=>list.filter(f).reduce((a,x)=>a+x.amount,0),inn=sum(x=>x.kind==='收入'),out=sum(x=>x.kind==='支出');
-  const L='收支明細',col=c=>`${L}!$${c}$4:$${c}$${end}`,AZ='ABCDEFGHIJ';
-  /* 收支明細 */
-  let d1=row(1,T('A1',`MOBIUS 莫比烏斯｜${y} 年 ${m} 月收支明細`,1),30)+row(3,['日期','收支類別','項目分類','項目／用途','棚景／活動','客戶／付款人','付款方式','收入（NTD）','支出（NTD）','備註'].map((h,i)=>T(AZ[i]+3,h,2)).join(''),22);
-  list.forEach((x,i)=>{const n=i+4;d1+=row(n,N('A'+n,serial(x.happened_on),5)+T('B'+n,x.kind)+T('C'+n,x.category)+T('D'+n,x.item)+T('E'+n,x.scene)+T('F'+n,x.payer)+T('G'+n,x.method||'未填')+(x.kind==='收入'?N('H'+n,x.amount):B('H'+n,4))+(x.kind==='支出'?N('I'+n,x.amount):B('I'+n,4))+T('J'+n,x.note))});
-  if(!list.length)d1+=row(4,T('A4','這個月沒有紀錄'));
-  const tot=end+1;d1+=row(tot,T('A'+tot,'合計',7)+['B','C','D','E','F','G'].map(c=>B(c+tot,7)).join('')+Fx('H'+tot,`SUM(H4:H${end})`,inn,6)+Fx('I'+tot,`SUM(I4:I${end})`,out,6)+B('J'+tot,7),22);
-  const s1=sheet([13,11,16,26,24,18,13,15,15,36],d1,['A1:J1'],list.length?`<autoFilter ref="A3:J${end}"/>`:'','<pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/>');
-  /* 總統計 */
-  const uniq=(base,f)=>[...new Set([...base,...list.filter(f).map(x=>x.category)])],ic=uniq(INC,x=>x.kind==='收入'),ec=uniq(EXP,x=>x.kind==='支出'),ways=[...new Set([...WAY,...list.map(x=>x.method||'未填')])];
-  let d2=row(1,T('A1',`MOBIUS 莫比烏斯｜${y} 年 ${m} 月會計表`,1),30)+row(3,T('A3','收入總額',2)+T('B3','支出總額',2)+B('C3',0)+T('D3','本月結餘',2)+T('E3','交易筆數',2),22)+row(4,Fx('A4',`SUM(${col('H')})`,inn,6)+Fx('B4',`SUM(${col('I')})`,out,6)+Fx('D4','A4-B4',inn-out,6)+Fx('E4',`COUNT(${col('A')})`,list.length,10),30);
-  d2+=row(6,T('A6','收入分類',8)+T('D6','支出分類',8),22)+row(7,T('A7','分類',2)+T('B7','金額（NTD）',2)+T('D7','分類',2)+T('E7','金額（NTD）',2));
-  const k=Math.max(ic.length,ec.length);
-  for(let i=0;i<k;i++){const n=8+i;d2+=row(n,(ic[i]?T('A'+n,ic[i])+Fx('B'+n,`SUMIFS(${col('H')},${col('C')},A${n})`,sum(x=>x.kind==='收入'&&x.category===ic[i])):'')+(ec[i]?T('D'+n,ec[i])+Fx('E'+n,`SUMIFS(${col('I')},${col('C')},D${n})`,sum(x=>x.kind==='支出'&&x.category===ec[i])):''))}
-  const w=9+k;d2+=row(w,T('A'+w,'付款方式',8),22)+row(w+1,T('A'+(w+1),'方式',2)+T('B'+(w+1),'收入（NTD）',2)+T('D'+(w+1),'方式',2)+T('E'+(w+1),'支出（NTD）',2));
-  ways.forEach((v,i)=>{const n=w+2+i,q='A'+n;d2+=row(n,T('A'+n,v)+Fx('B'+n,`SUMIFS(${col('H')},${col('G')},${q})`,sum(x=>x.kind==='收入'&&(x.method||'未填')===v))+T('D'+n,v)+Fx('E'+n,`SUMIFS(${col('I')},${col('G')},${q})`,sum(x=>x.kind==='支出'&&(x.method||'未填')===v)))});
-  const s2=sheet([20,18,4,20,18],d2,['A1:E1']);
-  const font=(sz,c,b)=>`<font>${b?'<b/>':''}<sz val="${sz}"/><color rgb="FF${c}"/><name val="Microsoft JhengHei"/></font>`,fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/></patternFill></fill>`,al=(h,wr)=>`<alignment horizontal="${h}" vertical="center"${wr?' wrapText="1"':''}/>`;
-  const xf=(nf,fo,fi,bo,a)=>`<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${a}</xf>`;
-  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0;[Red]\\-#,##0"/><numFmt numFmtId="165" formatCode="yyyy/mm/dd"/></numFmts><fonts count="5">${font(11,'333333')}${font(16,'FFFFFF',1)}${font(11,'FFFFFF',1)}${font(13,'AC1F24',1)}${font(12,'333333',1)}</fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('AC1F24')}${fill('C4484C')}${fill('FAF1F1')}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left','right','top','bottom'].map(e=>`<${e} style="thin"><color rgb="FFE3D3D3"/></${e}>`).join('')}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="11">${[xf(0,0,0,0,al('left')),xf(0,1,2,0,al('left')),xf(0,2,3,1,al('center')),xf(0,0,0,1,al('left',1)),xf(164,0,0,1,al('right')),xf(165,0,0,1,al('center')),xf(164,4,4,1,al('right')),xf(0,4,4,1,al('left')),xf(0,3,0,0,al('left')),xf(0,0,0,0,al('left')),xf(1,4,4,1,al('right'))].join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const [Y,M]=month.split('-').map(Number),X=t=>String(t??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  /* 樣式：1 標題 2 表頭 3 文字 4 金額 5 日期 6 大數字 7 合計標籤 8 小標題 9 說明 10 大筆數 11 可改月份 12 年份 13 置中 14 月份 15 合計金額 16 支出文字 17 支出金額 18 提醒 19 筆數 */
+  const T=(c,v,st=3)=>v==null||v===''?`<c r="${c}" s="${st}"/>`:`<c r="${c}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`,N=(c,v,st=4)=>`<c r="${c}" s="${st}"><v>${v}</v></c>`,Fx=(c,f,v,st=4)=>`<c r="${c}" s="${st}"><f>${X(f)}</f><v>${v}</v></c>`;
+  const row=(n,cells,h=21)=>`<row r="${n}" ht="${h}" customHeight="1">${cells}</row>`;
+  const sheet=(o)=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="FF${o.tab}"/><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"${o.sel?' tabSelected="1"':''}>${o.view||''}</sheetView></sheetViews><cols>${o.cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${o.data}</sheetData>${o.filter||''}<mergeCells count="${o.merges.length}">${o.merges.map(x=>`<mergeCell ref="${x}"/>`).join('')}</mergeCells>${o.dv||''}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${o.wide?'landscape':'portrait'}" fitToHeight="0"/></worksheet>`;
+  const list=[...rows].sort((a,b)=>a.happened_on<b.happened_on?-1:a.happened_on>b.happened_on?1:0),end=Math.max(list.length+4,5),serial=d=>Math.round(Date.parse(d+'T00:00:00Z')/864e5)+25569;
+  const R=c=>`記帳!$${c}$5:$${c}$${end}`,NO='未填',scn=x=>x.scene||NO,way=x=>x.method||NO,mo=x=>+x.happened_on.slice(5,7);
+  const tot=(f)=>list.filter(f).reduce((a,x)=>a+x.amount,0),cnt=f=>list.filter(f).length;
+  /* 記帳 */
+  let d1=row(1,T('A1',`MOBIUS 莫比烏斯｜${Y} 年記帳明細`,1),36)+row(2,T('A2','由後台「記帳」輸出。要新增或修改請到後台，再重新輸出一次就是最新的。',9),22)+row(4,['日期','收支','分類','項目／用途','棚景','客戶／對象','付款方式','金額（NT$）','備註'].map((h,i)=>T('ABCDEFGHI'[i]+4,h,2)).join(''),24);
+  list.forEach((x,i)=>{const n=i+5,o=x.kind==='支出',t=o?16:3;d1+=row(n,N('A'+n,serial(x.happened_on),5)+T('B'+n,x.kind,o?16:13)+T('C'+n,x.category,t)+T('D'+n,x.item,t)+T('E'+n,o?x.scene:scn(x),t)+T('F'+n,x.payer,t)+T('G'+n,way(x),t)+N('H'+n,x.amount,o?17:4)+T('I'+n,x.note))});
+  if(!list.length)d1+=row(5,T('A5','這一年還沒有紀錄'));
+  const s2=sheet({tab:'E0A800',wide:1,cols:[13,9,16,24,24,20,13,14,40],data:d1,merges:['A1:I1','A2:I2'],filter:list.length?`<autoFilter ref="A4:I${end}"/>`:'',view:'<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>'});
+  /* 月總結 */
+  const inM=`${R('A')},">="&DATE($B$3,$D$3,1),${R('A')},"<"&DATE($B$3,$D$3+1,1)`,cur=x=>mo(x)===M;
+  const uniq=(base,k,f)=>[...new Set([...base,...list.filter(f).map(k)])],isIn=x=>x.kind==='收入',isOut=x=>x.kind==='支出';
+  const ic=uniq(INC,x=>x.category,isIn),ec=uniq(EXP,x=>x.category,isOut),sc=uniq([...ALLSETS.map(x=>x.name),...(WHOLE?[WHOLE.name]:[])],scn,isIn),wy=uniq(WAY,way,isIn);
+  const rowsM={},put=(n,html,h)=>{rowsM[n]=rowsM[n]||{c:'',h:21};rowsM[n].c+=html;if(h)rowsM[n].h=h};
+  put(1,T('A1','MOBIUS 莫比烏斯｜月總結',1),36);
+  put(3,T('A3','選擇月份',8)+N('B3',Y,12)+N('D3',M,11)+T('E3','← 點黃色可以換月份',9),28);
+  put(5,T('A5','收入',2)+T('B5','支出',2)+T('D5','結餘',2)+T('E5','筆數',2),22);
+  const a=tot(x=>cur(x)&&isIn(x)),b=tot(x=>cur(x)&&isOut(x));
+  put(6,Fx('A6',`SUMIFS(${R('H')},${R('B')},"收入",${inM})`,a,6)+Fx('B6',`SUMIFS(${R('H')},${R('B')},"支出",${inM})`,b,6)+Fx('D6','A6-B6',a-b,6)+Fx('E6',`COUNTIFS(${inM})`,cnt(cur),10),38);
+  const block=(c1,c2,r0,name,items,kind,crit,key)=>{
+    put(r0,T(c1+r0,name,8),24);
+    items.forEach((v,i)=>{const n=r0+1+i;put(n,T(c1+n,v)+Fx(c2+n,`SUMIFS(${R('H')},${R('B')},"${kind}",${R(crit)},${c1}${n},${inM})`,tot(x=>cur(x)&&x.kind===kind&&key(x)===v)))});
+    const n=r0+1+items.length;put(n,T(c1+n,'合計',7)+Fx(c2+n,`SUM(${c2}${r0+1}:${c2}${n-1})`,tot(x=>cur(x)&&x.kind===kind),15));
+  };
+  const r2=11+Math.max(ic.length,ec.length)+0;
+  block('A','B',8,'收入分類',ic,'收入','C',x=>x.category);block('D','E',8,'支出分類',ec,'支出','C',x=>x.category);
+  block('A','B',r2,'各棚景收入',sc,'收入','E',scn);block('D','E',r2,'收款方式',wy,'收入','G',way);
+  const s1=sheet({tab:'AC1F24',sel:1,cols:[26,16,3,20,20],data:Object.keys(rowsM).map(Number).sort((p,q)=>p-q).map(n=>row(n,rowsM[n].c,rowsM[n].h)).join(''),merges:['A1:E1'],dv:'<dataValidations count="1"><dataValidation type="list" allowBlank="0" showErrorMessage="1" sqref="D3"><formula1>"1,2,3,4,5,6,7,8,9,10,11,12"</formula1></dataValidation></dataValidations>'});
+  /* 全年 */
+  let d3=row(1,T('A1',`MOBIUS 莫比烏斯｜${Y} 年總覽`,1),36)+row(3,['月份','收入','支出','結餘','筆數'].map((h,i)=>T('ABCDE'[i]+3,h,2)).join(''),24);
+  for(let m=1;m<=12;m++){const n=m+3,q=`${R('A')},">="&DATE(${Y},$A${n},1),${R('A')},"<"&DATE(${Y},$A${n}+1,1)`,u=tot(x=>mo(x)===m&&isIn(x)),v=tot(x=>mo(x)===m&&isOut(x));
+    d3+=row(n,N('A'+n,m,14)+Fx('B'+n,`SUMIFS(${R('H')},${R('B')},"收入",${q})`,u)+Fx('C'+n,`SUMIFS(${R('H')},${R('B')},"支出",${q})`,v)+Fx('D'+n,`B${n}-C${n}`,u-v)+Fx('E'+n,`COUNTIFS(${q})`,cnt(x=>mo(x)===m),19))}
+  const yi=tot(isIn),yo=tot(isOut);
+  d3+=row(16,T('A16','全年',7)+Fx('B16','SUM(B4:B15)',yi,15)+Fx('C16','SUM(C4:C15)',yo,15)+Fx('D16','SUM(D4:D15)',yi-yo,15)+Fx('E16','SUM(E4:E15)',list.length,15),24);
+  const s3=sheet({tab:'777777',cols:[12,17,17,17,12],data:d3,merges:['A1:E1']});
+  const font=(sz,c,b)=>`<font>${b?'<b/>':''}<sz val="${sz}"/><color rgb="FF${c}"/><name val="Microsoft JhengHei"/></font>`,fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/></patternFill></fill>`,al=(h,wr)=>`<alignment horizontal="${h}" vertical="center"${h==='center'?'':' indent="1"'}${wr?' wrapText="1"':''}/>`;
+  const xf=(nf,fo,fi,bo,h,wr)=>`<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al(h,wr)}</xf>`;
+  /* 字型 0 一般 1 標題 2 表頭 3 小標題 4 粗體 5 大數字 6 說明 7 紅字 8 藍字 9 年份；底色 2 紅 3 淺紅 4 米 5 黃 */
+  const xfs=[xf(0,0,0,0,'left'),xf(0,1,2,0,'left'),xf(0,2,3,1,'center'),xf(0,0,0,1,'left',1),xf(164,0,0,1,'right'),xf(165,0,0,1,'center'),xf(164,5,4,1,'center'),xf(0,4,4,1,'left'),xf(0,3,0,0,'left'),xf(0,6,0,0,'left'),xf(1,5,4,1,'center'),xf(166,8,5,1,'center'),xf(167,9,4,1,'center'),xf(0,0,0,1,'center'),xf(166,0,0,1,'center'),xf(164,4,4,1,'right'),xf(0,7,0,1,'left'),xf(164,7,0,1,'right'),xf(0,7,0,0,'left'),xf(168,0,0,1,'right')];
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="5"><numFmt numFmtId="164" formatCode="#,##0;[Red]\\-#,##0;&quot;-&quot;"/><numFmt numFmtId="165" formatCode="yyyy/mm/dd"/><numFmt numFmtId="166" formatCode="0&quot;月&quot;"/><numFmt numFmtId="167" formatCode="0&quot;年&quot;"/><numFmt numFmtId="168" formatCode="0;\\-0;&quot;-&quot;"/></numFmts><fonts count="10">${font(11,'333333')}${font(16,'FFFFFF',1)}${font(11,'FFFFFF',1)}${font(13,'AC1F24',1)}${font(11,'333333',1)}${font(16,'333333',1)}${font(10,'777777')}${font(11,'AC1F24')}${font(14,'0000FF',1)}${font(14,'333333',1)}</fonts><fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('AC1F24')}${fill('C4484C')}${fill('FAF1F1')}${fill('FFF6CC')}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left','right','top','bottom'].map(e=>`<${e} style="thin"><color rgb="FFE3D3D3"/></${e}>`).join('')}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ct='application/vnd.openxmlformats-officedocument.spreadsheetml.',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   return zip([
-    ['[Content_Types].xml',H+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${ct}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/></Types>`],
+    ['[Content_Types].xml',H+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/>${[1,2,3].map(n=>`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${ct}worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/></Types>`],
     ['_rels/.rels',H+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml',H+`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rel}"><sheets><sheet name="總統計" sheetId="1" r:id="rId1"/><sheet name="${L}" sheetId="2" r:id="rId2"/></sheets>${list.length?`<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">${L}!$A$3:$J$${end}</definedName></definedNames>`:''}<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`],
-    ['xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/worksheets/sheet1.xml',s2],['xl/worksheets/sheet2.xml',s1],['xl/styles.xml',styles]]);
+    ['xl/workbook.xml',H+`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rel}"><sheets>${['月總結','記帳','全年'].map((n,i)=>`<sheet name="${n}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets>${list.length?`<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">記帳!$A$4:$I$${end}</definedName></definedNames>`:''}<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`],
+    ['xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[1,2,3].map(n=>`<Relationship Id="rId${n}" Type="${rel}/worksheet" Target="worksheets/sheet${n}.xml"/>`).join('')}<Relationship Id="rId4" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/worksheets/sheet1.xml',s1],['xl/worksheets/sheet2.xml',s2],['xl/worksheets/sheet3.xml',s3],['xl/styles.xml',styles]]);
 }
 async function exportLedger(month){
-  const [y,m]=month.split('-').map(Number),last=month+'-'+new Date(Date.UTC(y,m,0)).getUTCDate();let rows=[],n;
-  do{const part=await api(`/rest/v1/ledger?select=*&happened_on=gte.${month}-01&happened_on=lte.${last}&order=happened_on,created_at,id&limit=500&offset=${rows.length}`);n=part.length;rows=rows.concat(part)}while(n===500);
+  const y=month.slice(0,4);let rows=[],n;
+  do{const part=await api(`/rest/v1/ledger?select=*&happened_on=gte.${y}-01-01&happened_on=lte.${y}-12-31&order=happened_on,created_at,id&limit=500&offset=${rows.length}`);n=part.length;rows=rows.concat(part)}while(n===500);
   const a=document.createElement('a');a.href=URL.createObjectURL(ledgerXlsx(month,rows));a.download=`MOBIUS_會計表_${month}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
-  return rows.length;
+  return rows.filter(r=>r.happened_on.startsWith(month)).length;
 }
 async function moneyAdmin(A,head){
   const [y,m]=mM.split('-').map(Number),last=mM+'-'+new Date(Date.UTC(y,m,0)).getUTCDate();
