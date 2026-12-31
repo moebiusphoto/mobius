@@ -965,9 +965,9 @@ const ZHAN='<div class="zhan" aria-hidden="true"><em>拖下去，斬了！</em><
 const WS={new:'待批閱',open:'已呈上',making:'內務府趕製中',done:'朕允了',rejected:'駁回',hidden:'留中不發'},over=w=>['done','rejected'].includes(w.status),seal=w=>w.status==='done'?'<span class="seal yun" role="img" aria-label="允"><i>允</i></span><span class="jade" aria-hidden="true"></span>':'<span class="seal no" role="img" aria-label="駁回"><i>駁</i><i>回</i></span>'+ZHAN;
 let WL=[],wlAll=false,wMine=[],wAsk=[];try{wMine=JSON.parse(localStorage.wv||'[]');wAsk=JSON.parse(localStorage.wa||'[]')}catch(e){}
 const voter=()=>{let v='';try{v=localStorage.wid||(localStorage.wid=crypto.randomUUID())}catch(e){v=crypto.randomUUID()}return v};
-/* 動畫每支手機只播一次 */
-let zSeen=[];try{zSeen=JSON.parse(localStorage.zs||'[]')}catch(e){}
-const seen=k=>zSeen.includes(k),mark=k=>{if(seen(k))return;zSeen.push(k);try{localStorage.zs=JSON.stringify(zSeen.slice(-300))}catch(e){}};
+/* 動畫播過就不重播，重新整理頁面才會再播 */
+try{localStorage.removeItem('zs')}catch(e){}
+const zSeen=new Set(),seen=k=>zSeen.has(k),mark=k=>zSeen.add(k);
 const asked=w=>w.appeals>0&&wAsk.includes(w.id);
 async function loadWishes(){
   const el=$('#wlist');
