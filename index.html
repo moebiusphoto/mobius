@@ -629,6 +629,17 @@ async function teamRoster(){
   if(!LIVE)return;try{await loadDays()}catch(e){return}
   const has=ITEMS.filter(i=>i.kind==='team'&&TD.some(x=>x.item_id===i.id&&x.day>=day(0)));$('#tros').hidden=!has.length;if(has.length)roster($('#trosb'),has,false);
 }
+/* 工作人員登入：只有班表、服裝、棚景（資料庫權限也一樣鎖住） */
+async function staffPage(A){
+  OWNER=false;if(!['ros','cloth','set'].includes(tab))tab='ros';
+  const head=`<div class="abar"><a href="#home">← 返回官網</a><button type="button" id="out">登出</button></div><div class="main4">${[['ros','班表'],['cloth','服裝'],['set','棚景']].map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</div>`;
+  if(tab==='cloth'){const [,o,hd]=await Promise.all([loadClothes(),api('/rest/v1/costume_owners?select=*'),rpc('costume_holds',{})]);OWN=Object.fromEntries(o.map(x=>[x.costume_id,x.owner]));HOLD={};hd.forEach(x=>(HOLD[x.costume_id]??=[]).push(x));clothesAdmin(A,head)}
+  else if(tab==='set'){await siteAdmin(A,head);$('#topast')?.remove();A.querySelectorAll('[data-del]').forEach(b=>b.remove())}
+  else{await loadSite();await loadDays();const tm=ITEMS.filter(i=>i.kind==='team');A.innerHTML=head+'<h3>特約班表</h3><div id="mros"></div>';if(tm.length)roster($('#mros'),tm,true)}
+  tidy(A);
+  A.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;edit=null;admin()});
+  $('#out').onclick=()=>{save(null);tab='order';admin()};
+}
 /* 特約人員登入：只有自己的班表 */
 async function memberPage(A){
   const a=await api('/rest/v1/team_accounts?select=item_id&user_id=eq.'+session.user.id);if(!a[0])return false;
@@ -655,7 +666,9 @@ async function admin(){
   }
   try{
     const u=await api('/rest/v1/users?select=role&id=eq.'+session.user.id);
-    if(u[0]?.role!=='admin'){if(await memberPage(A))return;A.innerHTML='<h2>沒有權限</h2><p>這個帳號不是管理者。</p><button id="out">登出</button>';$('#out').onclick=()=>{save(null);admin()};return}
+    const STAFF=u[0]?.role==='staff';
+    if(u[0]?.role!=='admin'&&!STAFF){if(await memberPage(A))return;A.innerHTML='<h2>沒有權限</h2><p>這個帳號不是管理者。</p><button id="out">登出</button>';$('#out').onclick=()=>{save(null);admin()};return}
+    if(STAFF)return await staffPage(A);
     OWNER=window.MOCK||await rpc('is_owner',{})===true;if(['money','tribute','charity'].includes(tab)&&!OWNER)tab='order';
     const [wn,tn]=await Promise.all(['wishes?select=id&or=(status.eq.new,appeals.gt.0)','tributes?select=id&status=eq.review'].map(u=>api('/rest/v1/'+u).then(x=>x.length,()=>0))),site={wish:'許願奏摺'+(wn?`（${wn}）`:''),...Object.fromEntries(Object.entries(KIND).filter(([k])=>k!=='charity')),news:'公告',plan:'方案'},isSite=tab in site,mny={money:'帳本',tribute:'斗內'+(tn?`（${tn}）`:''),charity:'公益捐款'},isM=tab in mny;
     const head=`<div class="abar"><a href="#home">← 返回官網</a><button type="button" id="out">登出</button></div><div class="main4">${[['order','訂單'],['cust','客人'],...(OWNER?[['money','記帳'+(tn?' ●':'')]]:[]),['cloth','服裝'],['set','網站內容'+(wn?' ●':'')]].map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k||k==='set'&&isSite||k==='money'&&isM?'on':''}">${l}</button>`).join('')}</div>${isSite?`<div class="tabs">${Object.entries(site).map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</div>`:isM?`<div class="tabs">${Object.entries(mny).map(([k,l])=>`<button type="button" data-t="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</div>`:''}`;
