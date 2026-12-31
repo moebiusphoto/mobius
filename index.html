@@ -261,9 +261,11 @@ async function calendar(keep){
 }
 /* 付款方式：銀行轉帳或 LINE Pay，預約和斗內共用 */
 const LPAY='https://qrcodepay.line.me/qr/payment/rlBcjnLXyh9rj9Ngaw%252B3m3qra74uDihDmZ7%252BHvyui8DLiFOr5ajbyTwnKgk85Zyq';
+/* 付款連結只有裝了 LINE 的手機打得開，電腦直接給 QR Code */
+const PHONE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform),LQR='<img src="img/linepay.png" alt="莫比烏斯 LINE Pay 付款 QR Code" width="200" height="200">';
 const payBox=(amt,bank,btn)=>`<div class="paym"><button type="button" class="on" data-pm="bank">銀行轉帳</button><button type="button" data-pm="linepay">LINE Pay</button></div>
   <div data-pb="bank"><p class="pbk">${bank?esc(bank).replace(/\n/g,'<br>'):'請洽 LINE @279cmcsz'}</p></div>
-  <div data-pb="linepay" class="plp" hidden><p>付款時請自己輸入金額</p><b>${money(amt)}</b><a class="lpb" target="_blank" rel="noopener" href="${LPAY}">開啟 LINE Pay 付款</a><details><summary>用電腦看？改用手機掃 QR Code</summary><img src="img/linepay.png" alt="莫比烏斯 LINE Pay 付款 QR Code" width="200" height="200" loading="lazy"></details></div>
+  <div data-pb="linepay" class="plp" hidden><p>付款時請自己輸入金額</p><b>${money(amt)}</b>${PHONE?`<a class="lpb" target="_blank" rel="noopener" href="${LPAY}">開啟 LINE Pay 付款</a><details><summary>按鈕打不開？用另一支手機掃 QR Code</summary>${LQR}</details>`:`<p>請用手機的 LINE 掃描 QR Code</p>${LQR}`}</div>
   <h3>付款完成後</h3><form class="pf"><label><span>轉帳帳號末五碼</span><input name="last5" required inputmode="numeric" pattern="[0-9]{5}" maxlength="5"></label><button>${btn}</button></form>`;
 function payBind(el,send){
   let m='bank';const f=el.querySelector('.pf');
