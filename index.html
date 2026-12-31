@@ -786,11 +786,12 @@ async function custAdmin(A,head){
 /* 寄信腳本是新版時自動寄出；還是舊版就打開信箱 App，內容先填好 */
 let AUTO=null;
 const mailApi=async o=>{try{return (await (await fetch(MAIL,{method:'POST',body:JSON.stringify(o)})).text()).trim()}catch(e){return ''}};
-const checkAuto=async()=>{if(AUTO===null&&!window.MOCK)AUTO=await mailApi({type:'confirm'})==='error'};
-async function replyMail(b,code){
-  if(b.pay_status==='paid'&&AUTO){const ok=await mailApi({type:'confirm',id:b.id,jwt:session.access_token,code})==='sent';if(ok)await markSent(b,true);if(ok)return alert('確認信已寄給 '+b.email);alert('沒有自動寄出，請改按「再寄一次確認信」');AUTO=false;return}
-  if(b.pay_status==='paid')await markSent(b,true);
-  openMail(b,msgFor(b,code));
+const checkAuto=async()=>{if(AUTO===null&&!window.MOCK)AUTO=await mailApi({type:'mail'})==='error'};
+async function mailOut(b,text){
+  if(AUTO){try{await api('/rest/v1/users?select=id&limit=1')}catch(e){}
+    if(await mailApi({type:'mail',id:b.id,jwt:session?.access_token,text})==='sent')return alert('已寄給 '+b.email);
+    alert('沒有自動寄出，改用你的信箱 App 寄')}
+  openMail(b,text);
 }
 function openMail(b,text){
   const [head,...body]=text.split('\n');
@@ -807,7 +808,7 @@ function msgBox(b,kind){
   d.querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>{k=x.dataset.k;draw()});if(paid)$('#mdc').oninput=draw;draw();
   const end=()=>{d.close();d.remove()};d.oncancel=()=>setTimeout(()=>d.remove());$('#mdx').onclick=end;
   $('#mdcp').onclick=async()=>{if(!ready())return;await copyText(text(code()));if(paid)await markSent(b,true);end();admin()};
-  if($('#mdml'))$('#mdml').onclick=async()=>{if(!ready())return;const c=code();if(k==='ok')await replyMail(b,c);else{if(paid)await markSent(b,true);openMail(b,text(c))}end();admin()};
+  if($('#mdml'))$('#mdml').onclick=async()=>{if(!ready())return;const c=code(),x=$('#mdml');x.disabled=true;x.textContent='寄送中…';if(paid)await markSent(b,true);await mailOut(b,text(c));end();admin()};
   d.showModal();d.scrollTop=0;
 }
 async function copyText(t){
@@ -882,7 +883,7 @@ function moveForm(o,btn){
     const d=total-o.total,msg=moveMsg(o,{...o,...patch});
     if(o.pay_status==='paid'&&d)alert(`已修改。這筆已經收款 ${money(o.total)}，${d>0?'還要跟客人補收 ':'要退給客人 '}${money(Math.abs(d))}。\n補收或退款後，請到「記帳」新增一筆${d>0?'收入':'「退款」支出'}`);
     oM=v('date').slice(0,7);oD=v('date');
-    if(o.email&&confirm('已修改。要寄信通知客人嗎？')){const [a,...c]=msg.split('\n');location.href='mailto:'+encodeURIComponent(o.email).replace('%40','@')+'?subject='+encodeURIComponent(a+o.order_no)+'&body='+encodeURIComponent(c.join('\n').trim().replace(/\n/g,'\r\n'))}
+    if(o.email&&confirm('已修改。要寄信通知客人嗎？'))await mailOut(o,msg)
     else if(!o.email&&confirm('已修改。要複製變更通知，貼到 LINE 給客人嗎？'))try{await navigator.clipboard.writeText(msg)}catch(x){alert('這個瀏覽器不能自動複製')}
     admin();
   };
