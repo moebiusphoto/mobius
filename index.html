@@ -1202,7 +1202,7 @@ async function loadTributes(){
 }
 function tributeForm(){
   const el=$('#tform');if(el.dataset.on)return;el.dataset.on=1;
-  el.innerHTML=`<form><div class="tamt">${TA.map(([a,t],i)=>`<label><input type="radio" name="a" value="${a}" ${i===1?'checked':''}><span>${FACE(i)}<b>${money(a)}</b>${t}</span></label>`).join('')}</div><label>功臣大名（會公開，每次填一樣的名字就會累計升官）<input name="nickname" maxlength="30" placeholder="不填就是無名義士，不進排行榜"></label><label>想對棚主說的話（可空白，會公開）<input name="message" maxlength="100"></label><button>臣願進貢</button><p class="m">這是對莫比烏斯攝影工作室的自由贊助，不是公益募款，也不會折抵棚租。排行榜會公開大名、官位和最新一則留言，不會顯示金額。不想公開就不要填大名。</p></form>`;
+  el.innerHTML=`<form><div class="tamt">${TA.map(([a,t],i)=>`<label><input type="radio" name="a" value="${a}" ${i===1?'checked':''}><span>${FACE(i)}<b>${money(a)}</b>${t}</span></label>`).join('')}</div><label>功臣大名（會公開，每次填一樣的名字就會累計升官）<input name="nickname" maxlength="30" placeholder="不填就是無名義士"></label><label>想對棚主說的話（可空白，會公開）<input name="message" maxlength="100"></label><button>臣願進貢</button><p class="m">這是對莫比烏斯攝影工作室的自由贊助，不是公益募款，也不會折抵棚租。排行榜會公開大名、官位和最新一則留言，不會顯示金額。不想公開就不要填大名。</p></form>`;
   const f=el.querySelector('form');
   f.onsubmit=async e=>{e.preventDefault();if(!LIVE)return alert('預覽中無法送出');const b=f.querySelector('button');b.disabled=true;
     try{const o=await rpc('create_tribute',{p:{amount:f.a.value,nickname:f.nickname.value,message:f.message.value}});
