@@ -1056,7 +1056,7 @@ const FACE=i=>{const K='#2b211d',skin=['#f7d3ad','#f4c9a0','#f3c79c','#fbe0c8','
   return `<svg class="face" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="40" fill="${bg}"/><clipPath id="fc"><circle cx="40" cy="40" r="40"/></clipPath><g clip-path="url(#fc)"><path d="M6 88Q8 66 28 63H52Q72 66 74 88z" fill="${robe}"/><path d="M31 62L40 74L49 62z" fill="#fff"/><ellipse cx="40" cy="44" rx="21" ry="22" fill="${skin}"/><circle cx="19" cy="45" r="4" fill="${skin}"/><circle cx="61" cy="45" r="4" fill="${skin}"/>${x}</g><circle cx="40" cy="40" r="38.500" fill="none" stroke="${i===5?'#f6c13c':'#d9a441'}" stroke-width="3"/></svg>`};
 const rankOf=v=>TA.reduce((k,[a],i)=>v>=a?i:k,0);
 /* 進貢國庫（斗內） */
-const TA=[[100,'九品芝麻官'],[300,'七品知縣'],[500,'五品知府'],[1000,'三品侍郎'],[3000,'一品大學士'],[10000,'鐵帽子王']];
+const TA=[[100,'九品芝麻官'],[300,'七品知縣'],[500,'五品知府'],[1000,'三品侍郎'],[3000,'一品大學士'],[10000,'攝政王']];
 async function loadTributes(){
   tributeForm();
   try{const o=await rpc('tribute_board',{});
