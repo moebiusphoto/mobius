@@ -255,6 +255,7 @@ F.onsubmit=async e=>{
   const b=F.querySelector('button');b.disabled=true;
   try{
     const r=await rpc('create_booking',{p:v});
+    notify(r.order_no,r.token);
     $('#ln').value=r.order_no;$('#lq').value=r.token;
     try{localStorage.mbOrder=JSON.stringify([r.order_no,r.token])}catch(x){}
     $('#result').innerHTML='';
