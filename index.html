@@ -68,7 +68,7 @@ button,.cta{display:block;width:100%;margin:8px 0;padding:13px;border:0;border-r
 <main data-p="join" hidden><section><h2>合作與開課申請</h2><p>您是化妝師、攝影師、模特兒，想要合作嗎？還是想借場地開課、辦活動？<br><b>聯絡我們，詳細了解合作模式！</b></p>
 <form id="jnf"><div class="inv"><div class="paym"><label><input type="radio" name="kind" value="合作" checked><span>我想合作</span></label><label><input type="radio" name="kind" value="開課"><span>我想開課</span></label></div></div>
 <label id="jnr">您的身分<select name="role1"><option>化妝師</option><option>攝影師</option><option>模特兒</option><option>其他</option></select></label><label id="jnc" hidden>課程或活動主題<input name="role2" maxlength="50" placeholder="例如：Cos 妝入門、棚拍打燈"></label>
-<label>怎麼稱呼您<input name="name" required maxlength="50"></label><label>聯絡方式（LINE、IG 或電話）<input name="contact" required minlength="3" maxlength="100" placeholder="例如：LINE ID、@IG 帳號"></label><label>作品連結（可空白）<input name="link" type="url" inputmode="url" maxlength="200" placeholder="https://"></label><label>想說的話（可空白）<textarea name="message" rows="4" maxlength="300" placeholder="想怎麼合作、預計時間、人數都可以寫"></textarea></label>
+<label>怎麼稱呼您<input name="name" required maxlength="50"></label><label>聯絡方式（LINE、IG 或電話）<input name="contact" required minlength="3" maxlength="100" placeholder="例如：LINE ID、@IG 帳號"></label><label>作品連結（必填）<input name="link" inputmode="url" autocapitalize="off" required maxlength="190" placeholder="IG、FB 或作品集的網址"></label><label>想說的話（可空白）<textarea name="message" rows="4" maxlength="300" placeholder="想怎麼合作、預計時間、人數都可以寫"></textarea></label>
 <button>送出申請</button><p class="m">您填的資料只有工作室看得到。</p></form><div id="jnok" class="jn" hidden><h3>申請已送出</h3><p>我們看過後會用您留的方式聯絡您，謝謝！</p></div>
 <p>想直接聊也可以：<a class="g" target="_blank" rel="noopener" href="https://lin.ee/8MBng9S">LINE @279cmcsz</a></p></section></main>
 <main data-p="show" hidden><section><a href="#wish" id="wbar"><span>微臣有一事相求！！</span><i>啟</i></a><div class="utab" id="sub"><a href="#show">棚景</a><a href="#gear">道具</a><a href="#costume">服裝</a><a href="#onestop">一條龍</a><a href="#team">特約團隊</a><a href="#past" id="pasttab" hidden>過去棚景</a></div></section></main>
@@ -1154,7 +1154,7 @@ const jnSwap=()=>{const c=$('#jnf').kind.value==='開課';$('#jnr').hidden=c;$('
 $('#jnf').onchange=jnSwap;jnSwap();
 $('#jnf').onsubmit=async e=>{
   e.preventDefault();const f=e.target,b=f.querySelector('button');if(!LIVE)return alert('暫時無法送出，請用 LINE 聯絡我們');b.disabled=true;
-  try{const v=Object.fromEntries(new FormData(f));await rpc('create_application',{p:{kind:v.kind,role:v.kind==='開課'?v.role2:v.role1,name:v.name,contact:v.contact,link:v.link,message:v.message}});f.reset();jnSwap();f.hidden=true;$('#jnok').hidden=false;$('#jnok').scrollIntoView({block:'center'})}catch(x){alert(x.message)}
+  try{const v=Object.fromEntries(new FormData(f));await rpc('create_application',{p:{kind:v.kind,role:v.kind==='開課'?v.role2:v.role1,name:v.name,contact:v.contact,link:/^https?:\/\//i.test(v.link.trim())?v.link.trim():'https://'+v.link.trim(),message:v.message}});f.reset();jnSwap();f.hidden=true;$('#jnok').hidden=false;$('#jnok').scrollIntoView({block:'center'})}catch(x){alert(x.message)}
   b.disabled=false;
 };
 /* 送出動畫：奏摺折起來、長出手腳、跳過來磕頭 */
